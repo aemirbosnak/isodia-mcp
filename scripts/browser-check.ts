@@ -253,6 +253,38 @@ try {
       throw new Error('The connector does not run from the first item clicked to the second');
     }
 
+    step('connector width previews live, saves once, rejects invalid input and supports undo');
+    const widthInput = '.inspector [aria-label="Line width"]';
+    if (await editor.$eval(widthInput, (input) => (input as HTMLInputElement).value) !== '10') {
+      throw new Error('The width editor does not show the renderer default');
+    }
+    await editor.click(widthInput, { count: 3 });
+    await editor.keyboard.type('4');
+    await editor.waitForSelector(`[data-connector="${connector.id}"] polyline[stroke-width="4"]`);
+    if ((await project(scratch.id)).model.views[0].connectors![0].width !== undefined) {
+      throw new Error('The width preview was saved before leaving the field');
+    }
+    await editor.keyboard.press('Enter');
+    state = await saved(scratch.id, 'connector width', (now) => view(now).connectors![0].width === 4);
+    await fill(editor, 'Line width', '0');
+    if (await editor.$eval(widthInput, (input) => (input as HTMLInputElement).value) !== '4') {
+      throw new Error('An invalid width did not revert to its previous value');
+    }
+    await editor.click(widthInput, { count: 3 });
+    await editor.keyboard.press('Backspace');
+    await editor.keyboard.press('Enter');
+    if (await editor.$eval(widthInput, (input) => (input as HTMLInputElement).value) !== '4') {
+      throw new Error('An empty width did not revert to its previous value');
+    }
+    await editor.screenshot({ path: `${SHOTS}/connector-width.png` });
+    await tool(editor, 'Undo');
+    await saved(scratch.id, 'undo connector width', (now) => view(now).connectors![0].width === undefined);
+    await tool(editor, 'Redo');
+    state = await saved(scratch.id, 'redo connector width', (now) => view(now).connectors![0].width === 4);
+    if (view(state).connectors![0].description !== 'SQL') throw new Error('Editing width changed the connector label');
+    await editor.reload({ waitUntil: 'networkidle2' });
+    await editor.waitForSelector(`[data-connector="${connector.id}"] polyline[stroke-width="4"]`);
+
     step('dragging an item moves its tile; a stale poll answer is not taken for a change made elsewhere');
     heldPoll.arm = true;
     for (let attempt = 0; attempt < 50 && heldPoll.request === null; attempt++) await pause(100);

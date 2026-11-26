@@ -54,7 +54,7 @@ const CONNECTOR_LABEL: LabelStyle = { fontSize: 19, lineHeight: 25, padX: 13, pa
 /** The editor's fallback when a view item carries no label height. */
 const DEFAULT_LABEL_HEIGHT = 20;
 const DEFAULT_TEXT_SIZE = 0.6;
-const DEFAULT_CONNECTOR_WIDTH = 10;
+export const DEFAULT_CONNECTOR_WIDTH = 10;
 const REGION_CORNER_RADIUS = REGION_CORNER_RADIUS_TILES * TILE;
 /** How much of a tile an isometric icon's footprint covers. */
 const ICON_SCALE = 0.95;

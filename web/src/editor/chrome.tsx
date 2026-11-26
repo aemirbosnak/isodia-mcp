@@ -3,6 +3,7 @@ import type { Target } from '../../../src/core/hit';
 import { catalogIcon, resolveIcon, searchIcons } from '../../../src/core/icons';
 import { colorName } from '../../../src/core/model';
 import type { Operation } from '../../../src/core/operations';
+import { DEFAULT_CONNECTOR_WIDTH } from '../../../src/core/render';
 import { htmlToText } from '../../../src/core/text';
 import { PALETTE } from '../../../src/core/theme';
 import { CONNECTOR_STYLES, type ConnectorStyle, type Model, type View } from '../../../src/core/types';
@@ -191,6 +192,46 @@ function Draft(props: {
   );
 }
 
+function LineWidth(props: { value: number; onPreview(width: number): void; onCommit(width: number): void; onCancel(): void }) {
+  const [text, setText] = useState(String(props.value));
+  const initial = useRef(props.value);
+  const width = Number(text);
+  const valid = text.trim() !== '' && Number.isFinite(width) && width > 0;
+  return (
+    <label className="prop">
+      <span className="prop-label">Width</span>
+      <input
+        className="field"
+        type="number"
+        min="0"
+        step="any"
+        aria-label="Line width"
+        aria-invalid={!valid}
+        value={text}
+        onFocus={() => { initial.current = props.value; }}
+        onChange={(event) => {
+          const next = event.target.value;
+          setText(next);
+          const number = Number(next);
+          if (next.trim() !== '' && Number.isFinite(number) && number > 0) props.onPreview(number);
+        }}
+        onBlur={() => {
+          if (valid && width !== initial.current) {
+            props.onCommit(width);
+            setText(String(width));
+          } else {
+            props.onCancel();
+            setText(String(initial.current));
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+      />
+    </label>
+  );
+}
+
 function Swatches(props: { label: string; names: readonly string[]; current: string; onPick(name: string): void }) {
   return (
     <div className="prop">
@@ -343,6 +384,12 @@ export function Inspector(props: {
           names={LINE_COLORS}
           current={connector.color === undefined ? 'slate' : colorName(model, connector.color)}
           onPick={(color) => commit([{ op: 'update_connector', connector: connector.id, color }])}
+        />
+        <LineWidth
+          value={connector.width ?? DEFAULT_CONNECTOR_WIDTH}
+          onPreview={(width) => preview([{ op: 'update_connector', connector: connector.id, width }])}
+          onCommit={(width) => commit([{ op: 'update_connector', connector: connector.id, width }])}
+          onCancel={() => preview([])}
         />
       </aside>
     );

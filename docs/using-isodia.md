@@ -15,6 +15,10 @@ Use a synthetic example while you learn: a browser sends requests to an API, whi
 
 A **component** is the thing you describe. A **view** arranges components for one question, such as “Where does this request go?” A **connection** is a line between elements in a view. Keep facts about a component in its notes. Use separate views for different flows instead of putting every connection in one picture.
 
+Select a connection to edit its label, line type, colour, and **Width** in the inspector.
+Width previews while you type; press Enter or leave the field to save it as one undoable edit.
+Use a positive number. Empty or invalid values revert to the previous width.
+
 ### Connect regions
 
 Choose **Connect** (or press `C`), click an empty part of a region or its title, then click
