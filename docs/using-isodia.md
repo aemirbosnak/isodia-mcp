@@ -22,7 +22,8 @@ another region or an item's icon. Items can also connect to regions. When region
 an empty tile selects the smallest region around it; click the outer region's title or an
 uncovered part to connect the outer one. Clicking the starting endpoint again cancels it.
 
-Region connections attach to the border facing the next endpoint or waypoint. They follow
+Region connections meet the visible border at a small round connection point. You can also
+click that point with **Connect** to start another connection from the region. They follow
 region moves and resizes automatically. Deleting a region removes its attached connections,
 including branches attached to those connections, while keeping the items inside it. Undo
 restores the region and its connections together.

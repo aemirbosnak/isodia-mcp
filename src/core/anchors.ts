@@ -1,5 +1,8 @@
 import type { ConnectorAnchor, Coords, Rectangle, View } from './types';
 
+/** Radius of the region's rounded ground-plane corners, in tiles. */
+export const REGION_CORNER_RADIUS_TILES = 0.22;
+
 /** A region's extent with its corners in order, whichever way it was drawn. */
 export function regionBox(region: Rectangle): { lowX: number; highX: number; lowY: number; highY: number } {
   return {
@@ -67,4 +70,14 @@ function resolve(anchor: ConnectorAnchor, view: View, visited: Set<string>, cent
 /** A region endpoint is recomputed from its current bounds each time the connector is drawn. */
 export function anchorTile(anchor: ConnectorAnchor, view: View): Coords {
   return resolve(anchor, view, new Set(), false);
+}
+
+/** A branch referencing a region endpoint inherits that endpoint's border marker. */
+export function anchorRegion(anchor: ConnectorAnchor, view: View, visited = new Set<string>()): Rectangle | undefined {
+  if (visited.has(anchor.id)) throw new Error(`Anchor "${anchor.id}" is part of a reference cycle.`);
+  if (anchor.ref.region !== undefined) return regionIn(view, anchor.ref.region);
+  if (anchor.ref.anchor !== undefined) {
+    return anchorRegion(referencedAnchor(view, anchor.ref.anchor), view, new Set(visited).add(anchor.id));
+  }
+  return undefined;
 }

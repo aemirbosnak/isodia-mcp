@@ -1,7 +1,7 @@
 import PF from 'pathfinding';
-import { anchorTile } from './anchors';
+import { anchorRegion, anchorTile, REGION_CORNER_RADIUS_TILES, regionBox } from './anchors';
 import { textBoxSpan } from './text';
-import type { Connector, Coords, TextBox, View } from './types';
+import type { Connector, ConnectorAnchor, Coords, Rectangle, TextBox, View } from './types';
 
 const DEFAULT_TEXT_SIZE = 0.6;
 
@@ -45,6 +45,80 @@ export function connectorPath(connector: Connector, view: View): ConnectorPath {
     if (path) return path;
   }
   return route(positions, [], SEARCH_OFFSET)!;
+}
+
+/** The visible stroke, trimmed to the same rounded outline the region renderer draws. */
+export function connectorStroke(connector: Connector, view: View, path = connectorPath(connector, view), visited = new Set<string>()): {
+  points: Coords[];
+  ports: { region: string; tile: Coords }[];
+} {
+  if (visited.has(connector.id)) throw new Error(`Connector "${connector.id}" has cyclic border references.`);
+  const seen = new Set(visited).add(connector.id);
+  let points = path.tiles.map((tile) => ({ x: path.origin.x - tile.x, y: path.origin.y - tile.y }));
+  const ports: { region: string; tile: Coords }[] = [];
+  if (points.length === 0) return { points, ports };
+  const source = anchorRegion(connector.anchors[0], view);
+  const target = anchorRegion(connector.anchors.at(-1)!, view);
+  if (source) {
+    const referenced = referencedBorder(connector.anchors[0], view, seen);
+    points = referenced ? [referenced, ...points.slice(1)] : trimRegionStart(points, source);
+    ports.push({ region: source.id, tile: points[0] });
+  }
+  if (target) {
+    const referenced = referencedBorder(connector.anchors.at(-1)!, view, seen);
+    points = referenced ? [...points.slice(0, -1), referenced] : trimRegionStart([...points].reverse(), target).reverse();
+    ports.push({ region: target.id, tile: points.at(-1)! });
+  }
+  return { points, ports };
+}
+
+function referencedBorder(anchor: ConnectorAnchor, view: View, visited: Set<string>): Coords | undefined {
+  if (anchor.ref.anchor === undefined) return undefined;
+  const owner = view.connectors?.find((connector) => connector.anchors.some((entry) => entry.id === anchor.ref.anchor));
+  if (!owner) return undefined;
+  if (owner.anchors[0].id === anchor.ref.anchor) return connectorStroke(owner, view, undefined, visited).points[0];
+  if (owner.anchors.at(-1)!.id === anchor.ref.anchor) return connectorStroke(owner, view, undefined, visited).points.at(-1);
+  return undefined;
+}
+
+function insideRegion(point: Coords, region: Rectangle): boolean {
+  const box = regionBox(region);
+  const radius = REGION_CORNER_RADIUS_TILES;
+  const dx = Math.abs(point.x - (box.lowX + box.highX) / 2) - (box.highX - box.lowX + 1) / 2 + radius;
+  const dy = Math.abs(point.y - (box.lowY + box.highY) / 2) - (box.highY - box.lowY + 1) / 2 + radius;
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) <= radius;
+}
+
+function borderBetween(inside: Coords, outside: Coords, region: Rectangle): Coords {
+  let low = 0;
+  let high = 1;
+  const at = (t: number): Coords => ({ x: inside.x + (outside.x - inside.x) * t, y: inside.y + (outside.y - inside.y) * t });
+  for (let step = 0; step < 40; step++) {
+    const mid = (low + high) / 2;
+    if (insideRegion(at(mid), region)) low = mid;
+    else high = mid;
+  }
+  return at((low + high) / 2);
+}
+
+function trimRegionStart(points: Coords[], region: Rectangle): Coords[] {
+  const outside = points.findIndex((point) => !insideRegion(point, region));
+  if (outside === 0) return points;
+  if (outside > 0) {
+    return [borderBetween(points[outside - 1], points[outside], region), ...points.slice(outside)];
+  }
+  // A connection to an item inside its own region still starts on the region's outline.
+  const centre = { x: (region.from.x + region.to.x) / 2, y: (region.from.y + region.to.y) / 2 };
+  let dx = points[0].x - centre.x;
+  let dy = points[0].y - centre.y;
+  if (dx === 0 && dy === 0) {
+    dx = (points[1]?.x ?? centre.x + 1) - centre.x;
+    dy = (points[1]?.y ?? centre.y) - centre.y;
+    if (dx === 0 && dy === 0) dx = 1;
+  }
+  const distance = (Math.abs(region.to.x - region.from.x) + Math.abs(region.to.y - region.from.y) + 3) / Math.max(Math.abs(dx), Math.abs(dy));
+  const far = { x: centre.x + dx * distance, y: centre.y + dy * distance };
+  return [borderBetween(centre, far, region), ...points];
 }
 
 /** One route within the anchors' box grown by `offset`, or null when obstacles wall a segment off. */

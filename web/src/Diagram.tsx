@@ -1,7 +1,6 @@
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { connectionTargetAt, connectorTiles, exists, regionBox, type ConnectionTarget, type Target, whatIsAt } from '../../src/core/hit';
-import { anchorTile } from '../../src/core/anchors';
-import { textTiles } from '../../src/core/path';
+import { connectionTargetAt, exists, regionBox, type ConnectionTarget, type Target, whatIsAt } from '../../src/core/hit';
+import { connectorStroke, textTiles } from '../../src/core/path';
 import { applyOperations, DiagramError } from '../../src/core/model';
 import type { ConnectionEndpoint, Operation } from '../../src/core/operations';
 import { HALF_H, HALF_W, PROJECTED_HEIGHT, PROJECTED_WIDTH, renderScene, type ScenePart, tileAt, tileCenter } from '../../src/core/render';
@@ -62,6 +61,11 @@ const plain = (error: DiagramError): string => error.message.replace(/^Operation
 function drawnItemAt(view: View, target: EventTarget | null) {
   const id = target instanceof Element ? target.closest('[data-item]')?.getAttribute('data-item') : null;
   return id == null ? undefined : view.items.find((item) => item.id === id);
+}
+
+function drawnRegionPortAt(view: View, target: EventTarget | null) {
+  const id = target instanceof Element ? target.closest('[data-region-port]')?.getAttribute('data-region-port') : null;
+  return id == null ? undefined : view.rectangles?.find((region) => region.id === id);
 }
 
 function Layer({ parts, kind }: { parts: ScenePart[]; kind: string }) {
@@ -355,8 +359,10 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
     const tile = tileUnder(event);
     const base = viewOf(committed.current, shown.view);
     const drawnItem = drawnItemAt(base, event.target);
+    const port = tool === 'connect' ? drawnRegionPortAt(base, event.target) : undefined;
     const target: Target | null = drawnItem ? { kind: 'item', id: drawnItem.id }
-      : tool === 'connect' ? connectionTargetAt(base, tile) : whatIsAt(base, tile);
+      : port ? { kind: 'region', id: port.id }
+        : tool === 'connect' ? connectionTargetAt(base, tile) : whatIsAt(base, tile);
 
     if (!editable) return startPan(event, target?.kind === 'item' ? target.id : null);
 
@@ -518,12 +524,15 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
     }
     return null;
   })();
-  const selectedPath =
-    selected?.kind === 'connector'
-      ? connectorTiles((view.connectors ?? []).find((entry) => entry.id === selected.id)!, view)
-          .map((tile) => point(tile.x, tile.y))
-          .join(' ')
-      : null;
+  const selectedPath = (() => {
+    if (selected?.kind !== 'connector') return null;
+    try {
+      return connectorStroke(view.connectors!.find((entry) => entry.id === selected.id)!, view).points
+        .map((tile) => point(tile.x, tile.y)).join(' ');
+    } catch {
+      return null;
+    }
+  })();
   const handles =
     editable && selected?.kind === 'region'
       ? (() => {
@@ -548,13 +557,12 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
       ]
     };
     const previewView = { ...view, connectors: [...(view.connectors ?? []), preview] };
-    const from = anchorTile(preview.anchors[0], previewView);
-    const to = anchorTile(preview.anchors[1], previewView);
+    const points = connectorStroke(preview, previewView).points.map((tile) => point(tile.x, tile.y)).join(' ');
     const item = connectFrom.kind === 'item' ? view.items.find((item) => item.id === connectFrom.id) : undefined;
     const box = item ? { lowX: item.tile.x, highX: item.tile.x, lowY: item.tile.y, highY: item.tile.y }
       : regionBox(view.rectangles!.find((region) => region.id === connectFrom.id)!);
     const sameEndpoint = destination?.kind === connectFrom.kind && destination.id === connectFrom.id;
-    return { from, to, pending: hover !== null && !sameEndpoint, outline: outline(box.lowX, box.highX, box.lowY, box.highY) };
+    return { points, pending: hover !== null && !sameEndpoint, outline: outline(box.lowX, box.highX, box.lowY, box.highY) };
   })();
   const world = {
     x: -camera.x / camera.zoom,
@@ -619,7 +627,7 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
             {connectSource && (
               <>
                 <polygon className="selected" points={connectSource.outline} />
-                {connectSource.pending && <polyline className="pending" points={`${point(connectSource.from.x, connectSource.from.y)} ${point(connectSource.to.x, connectSource.to.y)}`} />}
+                {connectSource.pending && <polyline className="pending" points={connectSource.points} />}
               </>
             )}
           </g>

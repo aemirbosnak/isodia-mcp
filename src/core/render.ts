@@ -1,6 +1,7 @@
 import chroma from 'chroma-js';
 import { resolveIcon } from './icons';
-import { connectorPath, textTiles } from './path';
+import { connectorPath, connectorStroke, textTiles } from './path';
+import { REGION_CORNER_RADIUS_TILES } from './anchors';
 import { estimateTextWidth, textBoxSpan, wrapText } from './text';
 import { FONT_FAMILY, INK, INK_SOFT, PALETTE, PAPER } from './theme';
 import type { Coords, Model, TextOrientation, View } from './types';
@@ -54,7 +55,7 @@ const CONNECTOR_LABEL: LabelStyle = { fontSize: 19, lineHeight: 25, padX: 13, pa
 const DEFAULT_LABEL_HEIGHT = 20;
 const DEFAULT_TEXT_SIZE = 0.6;
 const DEFAULT_CONNECTOR_WIDTH = 10;
-const REGION_CORNER_RADIUS = 22;
+const REGION_CORNER_RADIUS = REGION_CORNER_RADIUS_TILES * TILE;
 /** How much of a tile an isometric icon's footprint covers. */
 const ICON_SCALE = 0.95;
 
@@ -264,21 +265,30 @@ export function renderScene(model: Model, view: View): Scene {
         : connector.style === 'DOTTED'
           ? `0 ${px(stroke * 1.8)}`
           : 'none';
-    const points = path.tiles.map((tile) => `${tile.x * TILE + TILE / 2},${tile.y * TILE + TILE / 2}`).join(' ');
+    const geometry = connectorStroke(connector, view, path);
+    const route = geometry.points.map((point) => ({ x: path.origin.x - point.x, y: path.origin.y - point.y }));
+    const points = route.map((tile) => `${px(tile.x * TILE + TILE / 2)},${px(tile.y * TILE + TILE / 2)}`).join(' ');
     const line = `fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash}" points="${points}"`;
     const ink = inked(paint(connector.color), LINE_LIGHTNESS);
     let arrow = '';
-    if (path.tiles.length >= 2) {
-      const at = path.tiles[path.tiles.length - 2];
-      const rotation = arrowRotation(at, path.tiles[path.tiles.length - 1]);
+    if (route.length >= 2) {
+      const at = route[route.length - 2];
+      const rotation = arrowRotation(at, route[route.length - 1]);
       arrow = `<g transform="translate(${at.x * TILE + TILE / 2} ${at.y * TILE + TILE / 2}) rotate(${rotation})"><polygon fill="${ink}" stroke="${PAPER}" stroke-width="4" stroke-linejoin="round" points="17.58,17.01 0,-17.01 -17.58,17.01"/></g>`;
     }
     // Path tiles count away from the search area's far corner, so the layer is drawn mirrored
     // along x and flipped back.
     const projection = plane({ x: path.origin.x - path.size.width + 1, y: path.origin.y }, 'X', width, height);
+    const ports = geometry.ports.map((port) => {
+      const at = center(port.tile);
+      const radius = Math.max(6, stroke * 0.7);
+      extend(at.x - radius, at.y - radius);
+      extend(at.x + radius, at.y + radius);
+      return `<circle data-region-port="${escapeXml(port.region)}" cx="${px(at.x)}" cy="${px(at.y)}" r="${px(radius)}" fill="${PAPER}" stroke="${ink}" stroke-width="${px(Math.max(2, stroke * 0.32))}"/>`;
+    }).join('');
     connectors.push({
       id: connector.id,
-      markup: `<g transform="${projection}"><g transform="translate(${width} 0) scale(-1 1)"><polyline stroke="${PAPER}" stroke-opacity="0.85" stroke-width="${px(stroke * 1.6)}" ${line}/><polyline stroke="${ink}" stroke-width="${stroke}" ${line}/>${arrow}</g></g>`
+      markup: `<g transform="${projection}"><g transform="translate(${width} 0) scale(-1 1)"><polyline stroke="${PAPER}" stroke-opacity="0.85" stroke-width="${px(stroke * 1.6)}" ${line}/><polyline stroke="${ink}" stroke-width="${stroke}" ${line}/>${arrow}</g></g>${ports}`
     });
 
     if (connector.description) {

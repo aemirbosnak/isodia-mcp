@@ -338,13 +338,15 @@ try {
       throw new Error('Region clicks did not create attached region references');
     }
     const beforeMove = connectorTiles(line, view())[0];
+    if ((await regionEditor.$$('circle[data-region-port]')).length !== 2) throw new Error('Region connection points are missing');
     await regionEditor.keyboard.press('Escape');
     await tool(regionEditor, 'Connect');
-    // A connector already ends on this border tile; it must not block the region click.
-    await clickTile(regionEditor, { x: 4, y: 2 });
+    // The visible point is outside the region's inner tile centres, but still starts a region connection.
+    await regionEditor.click('circle[data-region-port="region"]');
     await clickTile(regionEditor, { x: 20, y: 2 });
     state = await saved(regionProject.id, 'region-to-item connection', (now) => now.model.views[0].connectors?.length === 2);
     if (view().connectors![1].anchors.at(-1)!.ref.item !== 'outside') throw new Error('Region-to-item target was lost');
+    if (view().connectors![1].anchors[0].ref.region !== 'region') throw new Error('Clicking a connection point lost its region');
     await regionEditor.keyboard.press('Escape');
     await tool(regionEditor, 'Connect');
     await clickTile(regionEditor, { x: 20, y: 2 });

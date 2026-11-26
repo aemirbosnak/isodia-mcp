@@ -4,6 +4,7 @@ import { describeView } from '../src/core/describe';
 import { connectionTargetAt, connectorTiles } from '../src/core/hit';
 import { applyOperations, emptyModel } from '../src/core/model';
 import { operationSchema, type Operation } from '../src/core/operations';
+import { connectorStroke } from '../src/core/path';
 import { renderViewSvg } from '../src/core/render';
 import { parseModel } from '../src/core/schema';
 import type { Connector, Model, View } from '../src/core/types';
@@ -142,4 +143,50 @@ test('a cyclic branch fails safely rather than recursing while resolving a regio
   model.views[0].connectors = [connector];
   expect(() => anchorTile(connector.anchors[0], model.views[0])).toThrow(/cycle/);
   expect(connectorTiles(connector, model.views[0])).toEqual([]);
+});
+
+test('visible lines stop on the outer outline, with round ports at each region endpoint', () => {
+  const model = edit(example(), [{ op: 'connect', from: { region: 'region' }, to: { region: 'region-2' } }]);
+  const view = model.views[0];
+  const geometry = connectorStroke(view.connectors![0], view);
+  expect(geometry.points[0].x).toBeCloseTo(2.5);
+  expect(geometry.points.at(-1)!.x).toBeCloseTo(5.5);
+  expect(geometry.points.every((point) => point.x >= 2.5 - 1e-8 && point.x <= 5.5 + 1e-8)).toBe(true);
+  expect(geometry.ports.map((port) => port.region)).toEqual(['region', 'region-2']);
+  const svg = renderViewSvg(model, view).svg;
+  expect(svg.match(/<circle data-region-port=/g)).toHaveLength(2);
+});
+
+test('diagonal ports meet the rounded corner instead of the square bounding box', () => {
+  const model = edit(example(), [
+    { op: 'move_item', item: 'server', tile: { x: 10, y: 10 } },
+    { op: 'connect', from: { region: 'region' }, to: 'server' }
+  ]);
+  const view = model.views[0];
+  const { points } = connectorStroke(view.connectors![0], view);
+  const corner = 2.5 - 0.22 + 0.22 / Math.sqrt(2);
+  expect(points[0].x).toBeCloseTo(corner);
+  expect(points[0].y).toBeCloseTo(corner);
+});
+
+test('a branch shares the exact displayed border point even when it leaves in the opposite direction', () => {
+  const model = edit(example(), [{ op: 'connect', from: { region: 'region' }, to: 'server' }]);
+  const view = model.views[0];
+  view.connectors!.push({ id: 'opposite-branch', anchors: [
+    { id: 'opposite-branch:0', ref: { anchor: view.connectors![0].anchors[0].id } },
+    { id: 'opposite-branch:1', ref: { item: 'client' } }
+  ] });
+  expect(connectorStroke(view.connectors![1], view).points[0]).toEqual(connectorStroke(view.connectors![0], view).points[0]);
+});
+
+test('a connection to an item inside its region has a finite port on the outer border', () => {
+  const model = edit(example(), [
+    { op: 'add_item', name: 'Inside', tile: { x: 0, y: 0 } },
+    { op: 'connect', from: { region: 'region' }, to: 'inside' }
+  ]);
+  const view = model.views[0];
+  const geometry = connectorStroke(view.connectors![0], view);
+  expect(geometry.points[0].x).toBeCloseTo(2.5);
+  expect(geometry.points.at(-1)).toEqual({ x: 0, y: 0 });
+  expect(geometry.points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))).toBe(true);
 });
