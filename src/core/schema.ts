@@ -47,6 +47,7 @@ const anchor = z.object({
   id,
   ref: z.object({
     item: id.optional(),
+    region: id.optional(),
     anchor: id.optional(),
     tile: coords.optional()
   })
@@ -141,6 +142,7 @@ function checkReferences(model: z.infer<typeof modelShape>, report: Report): voi
     });
 
     const placedIds = new Set(entry.items.map((placed) => placed.id));
+    const regionIds = new Set((entry.rectangles ?? []).map((region) => region.id));
     const anchorIds = new Set((entry.connectors ?? []).flatMap((line) => line.anchors.map((end) => end.id)));
     (entry.connectors ?? []).forEach((line, lineIndex) => {
       const lineAt: Path = [...at, 'connectors', lineIndex];
@@ -152,13 +154,16 @@ function checkReferences(model: z.infer<typeof modelShape>, report: Report): voi
       }
       line.anchors.forEach((end, endIndex) => {
         const endAt: Path = [...lineAt, 'anchors', endIndex, 'ref'];
-        const set = [end.ref.item, end.ref.anchor, end.ref.tile].filter((value) => value !== undefined).length;
+        const set = [end.ref.item, end.ref.region, end.ref.anchor, end.ref.tile].filter((value) => value !== undefined).length;
         if (set !== 1) {
-          report(endAt, `Anchor "${end.id}" must reference exactly one of an item, another anchor or a tile.`);
+          report(endAt, `Anchor "${end.id}" must reference exactly one of an item, a region, another anchor or a tile.`);
           return;
         }
         if (end.ref.item !== undefined && !placedIds.has(end.ref.item)) {
           report(endAt, `Anchor "${end.id}" references item "${end.ref.item}", which is not in view "${entry.id}".`);
+        }
+        if (end.ref.region !== undefined && !regionIds.has(end.ref.region)) {
+          report(endAt, `Anchor "${end.id}" references region "${end.ref.region}", which is not in view "${entry.id}".`);
         }
         if (end.ref.anchor !== undefined && !anchorIds.has(end.ref.anchor)) {
           report(endAt, `Anchor "${end.id}" references anchor "${end.ref.anchor}", which is not in view "${entry.id}".`);

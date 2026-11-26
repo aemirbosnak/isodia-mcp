@@ -11,7 +11,7 @@ export type Tool = 'select' | 'connect' | 'region' | 'text';
 
 const TOOLS: { tool: Tool; label: string; key: string; hint: string }[] = [
   { tool: 'select', label: 'Select', key: 'V', hint: 'Select, move and pan' },
-  { tool: 'connect', label: 'Connect', key: 'C', hint: 'Click one item, then another' },
+  { tool: 'connect', label: 'Connect', key: 'C', hint: 'Connect items or regions' },
   { tool: 'region', label: 'Region', key: 'R', hint: 'Drag out a region' },
   { tool: 'text', label: 'Text', key: 'T', hint: 'Click a tile to write on it' }
 ];

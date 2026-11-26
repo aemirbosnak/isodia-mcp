@@ -15,6 +15,27 @@ Use a synthetic example while you learn: a browser sends requests to an API, whi
 
 A **component** is the thing you describe. A **view** arranges components for one question, such as “Where does this request go?” A **connection** is a line between elements in a view. Keep facts about a component in its notes. Use separate views for different flows instead of putting every connection in one picture.
 
+### Connect regions
+
+Choose **Connect** (or press `C`), click an empty part of a region or its title, then click
+another region or an item's icon. Items can also connect to regions. When regions are nested,
+an empty tile selects the smallest region around it; click the outer region's title or an
+uncovered part to connect the outer one. Clicking the starting endpoint again cancels it.
+
+Region connections attach to the border facing the next endpoint or waypoint. They follow
+region moves and resizes automatically. Deleting a region removes its attached connections,
+including branches attached to those connections, while keeping the items inside it. Undo
+restores the region and its connections together.
+
+With MCP or the HTTP operations API, use `{ "region": "region-id" }` as a `connect` endpoint:
+
+```json
+{ "op": "connect", "from": { "region": "php-runners" }, "to": "database", "label": "data / meta" }
+```
+
+The exported model preserves this attachment as `ref.region`, an Isodia extension to the
+Isoflow model format. Other viewers need to support that field to draw region connections.
+
 ## Decide what to send
 
 | You want to send | Use | What the recipient gets |

@@ -20,6 +20,13 @@ const style = z.enum(CONNECTOR_STYLES);
 
 const itemRef = z.string().describe('Item id, or its exact name when that is unambiguous in the view.');
 
+const connectionEndpoint = z.union([
+  itemRef,
+  z.object({ region: z.string().min(1) }).describe('Region id in this view. Connects to its border and follows moves and resizes.')
+]);
+
+export type ConnectionEndpoint = z.infer<typeof connectionEndpoint>;
+
 export const operationSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('add_item'),
@@ -49,8 +56,8 @@ export const operationSchema = z.discriminatedUnion('op', [
   }),
   z.object({
     op: z.literal('connect'),
-    from: itemRef,
-    to: itemRef,
+    from: connectionEndpoint,
+    to: connectionEndpoint,
     label: z.string().optional(),
     color: color.optional(),
     style: style.optional(),

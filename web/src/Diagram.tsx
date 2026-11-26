@@ -1,11 +1,12 @@
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { connectorTiles, exists, regionBox, type Target, whatIsAt } from '../../src/core/hit';
+import { connectionTargetAt, connectorTiles, exists, regionBox, type ConnectionTarget, type Target, whatIsAt } from '../../src/core/hit';
+import { anchorTile } from '../../src/core/anchors';
 import { textTiles } from '../../src/core/path';
 import { applyOperations, DiagramError } from '../../src/core/model';
-import type { Operation } from '../../src/core/operations';
+import type { ConnectionEndpoint, Operation } from '../../src/core/operations';
 import { HALF_H, HALF_W, PROJECTED_HEIGHT, PROJECTED_WIDTH, renderScene, type ScenePart, tileAt, tileCenter } from '../../src/core/render';
 import { FONT_FAMILY } from '../../src/core/theme';
-import type { Coords, Model, View } from '../../src/core/types';
+import type { AnchorRef, Connector, Coords, Model, View } from '../../src/core/types';
 import { IconPicker, Inspector, type Tool, Toolbar, ZoomBar } from './editor/chrome';
 
 /** What the canvas should display. A new object replaces the canvas content, so replace it deliberately. */
@@ -94,7 +95,7 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
   /** The selection was just created here, so its first field takes focus. */
   const [fresh, setFresh] = useState(false);
   const [tool, setTool] = useState<Tool>('select');
-  const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  const [connectFrom, setConnectFrom] = useState<ConnectionTarget | null>(null);
   const [drawing, setDrawing] = useState<{ from: Coords; to: Coords } | null>(null);
   const [hover, setHover] = useState<Coords | null>(null);
   const [picker, setPicker] = useState<'add' | 'change' | null>(null);
@@ -268,6 +269,7 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
 
   const chooseTool = useCallback((next: Tool) => {
     setTool(next);
+    if (next === 'connect') setSelection(null);
     setConnectFrom(null);
     setDrawing(null);
     setPicker(null);
@@ -353,17 +355,19 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
     const tile = tileUnder(event);
     const base = viewOf(committed.current, shown.view);
     const drawnItem = drawnItemAt(base, event.target);
-    const target: Target | null = drawnItem ? { kind: 'item', id: drawnItem.id } : whatIsAt(base, tile);
+    const target: Target | null = drawnItem ? { kind: 'item', id: drawnItem.id }
+      : tool === 'connect' ? connectionTargetAt(base, tile) : whatIsAt(base, tile);
 
     if (!editable) return startPan(event, target?.kind === 'item' ? target.id : null);
 
     if (tool === 'connect') {
-      if (target?.kind !== 'item') {
+      if (target?.kind !== 'item' && target?.kind !== 'region') {
         setConnectFrom(null);
-      } else if (connectFrom === null || connectFrom === target.id) {
-        setConnectFrom(connectFrom === target.id ? null : target.id);
+      } else if (connectFrom === null || (connectFrom.kind === target.kind && connectFrom.id === target.id)) {
+        setConnectFrom(connectFrom === null ? { kind: target.kind, id: target.id } : null);
       } else {
-        const next = run([{ op: 'connect', from: connectFrom, to: target.id }]);
+        const endpoint = (target: ConnectionTarget): ConnectionEndpoint => target.kind === 'item' ? target.id : { region: target.id };
+        const next = run([{ op: 'connect', from: endpoint(connectFrom), to: endpoint({ kind: target.kind, id: target.id }) }]);
         if (next) selectAdded('connector', base.connectors ?? [], viewOf(next, shown.view).connectors);
         chooseTool('select');
       }
@@ -532,7 +536,26 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
           ].map(tileCenter);
         })()
       : [];
-  const connectSource = connectFrom ? view.items.find((entry) => entry.id === connectFrom) : undefined;
+  const connectSource = (() => {
+    if (!connectFrom || !exists(view, connectFrom)) return null;
+    const ref = (target: ConnectionTarget): AnchorRef => target.kind === 'item' ? { item: target.id } : { region: target.id };
+    const destination = hover ? connectionTargetAt(view, hover) : null;
+    const preview: Connector = {
+      id: 'connection-preview',
+      anchors: [
+        { id: 'connection-preview:from', ref: ref(connectFrom) },
+        { id: 'connection-preview:to', ref: destination ? ref(destination) : { tile: hover ?? { x: 0, y: 0 } } }
+      ]
+    };
+    const previewView = { ...view, connectors: [...(view.connectors ?? []), preview] };
+    const from = anchorTile(preview.anchors[0], previewView);
+    const to = anchorTile(preview.anchors[1], previewView);
+    const item = connectFrom.kind === 'item' ? view.items.find((item) => item.id === connectFrom.id) : undefined;
+    const box = item ? { lowX: item.tile.x, highX: item.tile.x, lowY: item.tile.y, highY: item.tile.y }
+      : regionBox(view.rectangles!.find((region) => region.id === connectFrom.id)!);
+    const sameEndpoint = destination?.kind === connectFrom.kind && destination.id === connectFrom.id;
+    return { from, to, pending: hover !== null && !sameEndpoint, outline: outline(box.lowX, box.highX, box.lowY, box.highY) };
+  })();
   const world = {
     x: -camera.x / camera.zoom,
     y: -camera.y / camera.zoom,
@@ -595,8 +618,8 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
             )}
             {connectSource && (
               <>
-                <polygon className="selected" points={outline(connectSource.tile.x, connectSource.tile.x, connectSource.tile.y, connectSource.tile.y)} />
-                {hover && <polyline className="pending" points={`${point(connectSource.tile.x, connectSource.tile.y)} ${point(hover.x, hover.y)}`} />}
+                <polygon className="selected" points={connectSource.outline} />
+                {connectSource.pending && <polyline className="pending" points={`${point(connectSource.from.x, connectSource.from.y)} ${point(connectSource.to.x, connectSource.to.y)}`} />}
               </>
             )}
           </g>
@@ -620,8 +643,8 @@ export default function Diagram({ shown, editable, onChange, readerSelection }: 
         <p className="tool-hint" role="status">
           {tool === 'connect'
             ? connectFrom
-              ? 'Now click the item it leads to.'
-              : 'Click the item the line starts from.'
+              ? 'Now click the item or region it leads to.'
+              : 'Click an item or an empty part of a region to start a line.'
             : tool === 'region'
               ? 'Drag across the tiles the region should cover.'
               : 'Click the tile the text starts on.'}{' '}

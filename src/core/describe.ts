@@ -12,6 +12,8 @@ export interface ViewDescription {
     id: string;
     from: string;
     to: string;
+    fromRegion?: string;
+    toRegion?: string;
     label?: string;
     style?: string;
     color?: string;
@@ -23,6 +25,7 @@ export interface ViewDescription {
 
 function endpoint(ref: AnchorRef | undefined): string {
   if (ref?.item !== undefined) return ref.item;
+  if (ref?.region !== undefined) return `region(${ref.region})`;
   if (ref?.tile) return `tile(${ref.tile.x},${ref.tile.y})`;
   if (ref?.anchor !== undefined) return `anchor(${ref.anchor})`;
   return 'unknown';
@@ -53,6 +56,8 @@ export function describeView(model: Model, view: View): ViewDescription {
         id: connector.id,
         from: endpoint(connector.anchors[0]?.ref),
         to: endpoint(connector.anchors.at(-1)?.ref),
+        ...(connector.anchors[0]?.ref.region === undefined ? {} : { fromRegion: connector.anchors[0].ref.region }),
+        ...(connector.anchors.at(-1)?.ref.region === undefined ? {} : { toRegion: connector.anchors.at(-1)!.ref.region }),
         label: connector.description,
         style: connector.style,
         color: connector.color === undefined ? undefined : colorName(model, connector.color),

@@ -36,9 +36,10 @@ export interface ViewItem {
   labelHeight?: number;
 }
 
-/** Exactly one of the three fields is set. */
+/** Exactly one field is set. Region references attach to the border facing the next anchor. */
 export interface AnchorRef {
   item?: string;
+  region?: string;
   anchor?: string;
   tile?: Coords;
 }

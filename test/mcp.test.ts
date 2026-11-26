@@ -93,6 +93,23 @@ test('a failing edit comes back as a tool error naming the operation, and saves 
   expect(store.getProject('checkout').model.items.map((item) => item.id)).toEqual(['shopper', 'api', 'ledger']);
 });
 
+test('MCP can connect regions to items and other regions, then render and export them', async () => {
+  const { json, call } = await connect();
+  await json('create_project', { name: 'Regions' });
+  await json('edit_diagram', { project: 'regions', operations: [
+    { op: 'add_item', name: 'Server', tile: { x: 12, y: 0 } },
+    { op: 'add_region', from: { x: 0, y: -2 }, to: { x: 3, y: 2 } },
+    { op: 'add_region', from: { x: 6, y: -2 }, to: { x: 9, y: 2 } },
+    { op: 'connect', from: { region: 'region' }, to: { region: 'region-2' }, label: 'Internal' },
+    { op: 'connect', from: { region: 'region-2' }, to: 'Server' }
+  ] });
+  const diagram = await json('get_diagram', { project: 'regions' });
+  expect(diagram.connectors[0]).toMatchObject({ fromRegion: 'region', toRegion: 'region-2', label: 'Internal' });
+  const exported = await json('export_project', { project: 'regions' });
+  expect(parseModel(exported).views[0].connectors![0].anchors[0].ref).toEqual({ region: 'region' });
+  expect((await call('render_diagram', { project: 'regions', width: 600 })).content[0]).toMatchObject({ type: 'image' });
+});
+
 test('restore_revision undoes a rebuild', async () => {
   const { json } = await connect();
   await json('create_project', { name: 'Checkout' });

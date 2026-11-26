@@ -10,6 +10,7 @@
  */
 import { mkdir } from 'node:fs/promises';
 import puppeteer, { type HTTPRequest, type Page } from 'puppeteer-core';
+import { connectorTiles } from '../src/core/hit';
 import { tileCenter } from '../src/core/render';
 import type { Coords, Model } from '../src/core/types';
 
@@ -312,6 +313,78 @@ try {
   } finally {
     await editor.close();
     await send(`/api/projects/${scratch.id}`, 'DELETE');
+  }
+
+  step('region connections follow moves and resizes, survive reload, and undo with their region');
+  const regionProject = await send<Project>('/api/projects', 'POST', { name: 'Region connection check' });
+  await send(`/api/projects/${regionProject.id}/operations`, 'POST', { operations: [
+    { op: 'add_item', name: 'Member', tile: { x: 2, y: 2 } },
+    { op: 'add_item', name: 'Outside', tile: { x: 20, y: 2 } },
+    { op: 'add_region', from: { x: 0, y: 0 }, to: { x: 4, y: 4 }, label: 'Source' },
+    { op: 'add_region', from: { x: 10, y: 0 }, to: { x: 14, y: 4 }, label: 'Target' },
+    { op: 'add_region', from: { x: 1, y: 1 }, to: { x: 3, y: 3 } }
+  ] });
+  const regionEditor = await open(`${WEB}/p/${regionProject.id}`);
+  try {
+    await regionEditor.waitForSelector('[data-region="region-2"]');
+    await tool(regionEditor, 'Connect');
+    // The Source title overlaps the nested region; the title still selects its own region.
+    await clickTile(regionEditor, { x: 1, y: 3 });
+    await clickTile(regionEditor, { x: 14, y: 0 });
+    let state = await saved(regionProject.id, 'region-to-region connection', (now) => now.model.views[0].connectors?.length === 1);
+    const view = () => state.model.views[0];
+    const line = view().connectors![0];
+    if (line.anchors[0].ref.region !== 'region' || line.anchors.at(-1)!.ref.region !== 'region-2') {
+      throw new Error('Region clicks did not create attached region references');
+    }
+    const beforeMove = connectorTiles(line, view())[0];
+    await regionEditor.keyboard.press('Escape');
+    await tool(regionEditor, 'Connect');
+    // A connector already ends on this border tile; it must not block the region click.
+    await clickTile(regionEditor, { x: 4, y: 2 });
+    await clickTile(regionEditor, { x: 20, y: 2 });
+    state = await saved(regionProject.id, 'region-to-item connection', (now) => now.model.views[0].connectors?.length === 2);
+    if (view().connectors![1].anchors.at(-1)!.ref.item !== 'outside') throw new Error('Region-to-item target was lost');
+    await regionEditor.keyboard.press('Escape');
+    await tool(regionEditor, 'Connect');
+    await clickTile(regionEditor, { x: 20, y: 2 });
+    await clickTile(regionEditor, { x: 11, y: 3 });
+    state = await saved(regionProject.id, 'item-to-region connection', (now) => now.model.views[0].connectors?.length === 3);
+    if (view().connectors![2].anchors.at(-1)!.ref.region !== 'region-2') throw new Error('Item-to-region target was lost');
+    await regionEditor.keyboard.press('Escape');
+
+    await dragTiles(regionEditor, { x: 0, y: 1 }, { x: 2, y: 6 });
+    state = await saved(regionProject.id, 'region moved with its connections', (now) => {
+      const from = now.model.views[0].rectangles!.find((region) => region.id === 'region')!.from;
+      return from.x === 2 && from.y === 5;
+    });
+    const afterMove = connectorTiles(view().connectors![0], view())[0];
+    if (JSON.stringify(beforeMove) === JSON.stringify(afterMove)) throw new Error('The connection did not follow its region');
+    await dragTiles(regionEditor, { x: 6, y: 9 }, { x: 8, y: 11 });
+    state = await saved(regionProject.id, 'region resized with its connections', (now) => {
+      const to = now.model.views[0].rectangles!.find((region) => region.id === 'region')!.to;
+      return to.x === 8 && to.y === 11;
+    });
+    const afterResize = connectorTiles(view().connectors![0], view())[0];
+    if (JSON.stringify(afterMove) === JSON.stringify(afterResize)) throw new Error('The connection did not follow the resized border');
+    await tool(regionEditor, 'Undo');
+    state = await saved(regionProject.id, 'undo region resize', (now) => now.model.views[0].rectangles!.find((region) => region.id === 'region')!.to.x === 6);
+    await regionEditor.reload({ waitUntil: 'networkidle2' });
+    await regionEditor.waitForSelector('[data-connector]');
+    if ((await regionEditor.$$('[data-connector]')).length !== 3) throw new Error('Reload lost region connections');
+    await clickTile(regionEditor, { x: 2, y: 6 });
+    await regionEditor.keyboard.press('Delete');
+    state = await saved(regionProject.id, 'deleting a region removes its attached connections', (now) => now.model.views[0].connectors?.length === 1);
+    if (!view().items.some((item) => item.id === 'member')) throw new Error('Deleting the region deleted its member');
+    await tool(regionEditor, 'Undo');
+    state = await saved(regionProject.id, 'undo restores region connections', (now) => now.model.views[0].connectors?.length === 3);
+    await regionEditor.screenshot({ path: `${SHOTS}/region-connections.png` });
+  } catch (error) {
+    await regionEditor.screenshot({ path: `${SHOTS}/region-connections-failure.png` });
+    throw error;
+  } finally {
+    await regionEditor.close();
+    await send(`/api/projects/${regionProject.id}`, 'DELETE');
   }
 
   step('a second view shares the model but keeps its own layout');

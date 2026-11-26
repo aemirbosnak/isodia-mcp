@@ -1,5 +1,8 @@
 import { connectorPath, textTiles } from './path';
-import type { Connector, Coords, Rectangle, View } from './types';
+import { regionBox } from './anchors';
+import type { Connector, Coords, View } from './types';
+
+export { regionBox } from './anchors';
 
 /**
  * What stands on a tile. The editor works in tiles, not pixels: a press is resolved to a tile
@@ -14,14 +17,9 @@ export interface Target {
   id: string;
 }
 
-/** A region's extent with its corners in order, whichever way it was drawn. */
-export function regionBox(region: Rectangle): { lowX: number; highX: number; lowY: number; highY: number } {
-  return {
-    lowX: Math.min(region.from.x, region.to.x),
-    highX: Math.max(region.from.x, region.to.x),
-    lowY: Math.min(region.from.y, region.to.y),
-    highY: Math.max(region.from.y, region.to.y)
-  };
+export interface ConnectionTarget {
+  kind: 'item' | 'region';
+  id: string;
 }
 
 /** Tiles a connector runs through, in order; empty when its anchors no longer resolve. */
@@ -50,6 +48,10 @@ export function whatIsAt(view: View, tile: Coords): Target | null {
   const connector = (view.connectors ?? []).find((entry) => on(connectorTiles(entry, view), tile));
   if (connector) return { kind: 'connector', id: connector.id };
 
+  return smallestRegionAt(view, tile);
+}
+
+function smallestRegionAt(view: View, tile: Coords): ConnectionTarget | null {
   const around = (view.rectangles ?? [])
     .map((region) => ({ region, box: regionBox(region) }))
     .filter(({ box }) => tile.x >= box.lowX && tile.x <= box.highX && tile.y >= box.lowY && tile.y <= box.highY)
@@ -59,6 +61,16 @@ export function whatIsAt(view: View, tile: Coords): Target | null {
         (b.box.highX - b.box.lowX + 1) * (b.box.highY - b.box.lowY + 1)
     );
   return around.length > 0 ? { kind: 'region', id: around[0].region.id } : null;
+}
+
+/** Connecting ignores lines and ordinary text; a region's own title also selects its region. */
+export function connectionTargetAt(view: View, tile: Coords): ConnectionTarget | null {
+  const item = view.items.find((entry) => entry.tile.x === tile.x && entry.tile.y === tile.y);
+  if (item) return { kind: 'item', id: item.id };
+  const title = view.textBoxes?.find((entry) => on(textTiles(entry), tile) &&
+    view.rectangles?.some((region) => entry.id === `${region.id}-label`));
+  if (title) return { kind: 'region', id: title.id.slice(0, -'-label'.length) };
+  return smallestRegionAt(view, tile);
 }
 
 /** Whether a target still exists in a view; a selection outlives edits only while this holds. */

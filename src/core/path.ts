@@ -1,6 +1,7 @@
 import PF from 'pathfinding';
+import { anchorTile } from './anchors';
 import { textBoxSpan } from './text';
-import type { Connector, ConnectorAnchor, Coords, TextBox, View } from './types';
+import type { Connector, Coords, TextBox, View } from './types';
 
 const DEFAULT_TEXT_SIZE = 0.6;
 
@@ -27,25 +28,6 @@ export interface ConnectorPath {
   tiles: Coords[];
 }
 
-function anchorTile(anchor: ConnectorAnchor, view: View, visited: Set<string>): Coords {
-  if (anchor.ref.item !== undefined) {
-    const item = view.items.find((candidate) => candidate.id === anchor.ref.item);
-    if (!item) throw new Error(`Anchor "${anchor.id}" references missing item "${anchor.ref.item}".`);
-    return item.tile;
-  }
-  if (anchor.ref.anchor !== undefined) {
-    if (visited.has(anchor.id)) throw new Error(`Anchor "${anchor.id}" is part of a reference cycle.`);
-    visited.add(anchor.id);
-    const target = (view.connectors ?? [])
-      .flatMap((connector) => connector.anchors)
-      .find((candidate) => candidate.id === anchor.ref.anchor);
-    if (!target) throw new Error(`Anchor "${anchor.id}" references missing anchor "${anchor.ref.anchor}".`);
-    return anchorTile(target, view, visited);
-  }
-  if (anchor.ref.tile) return anchor.ref.tile;
-  throw new Error(`Anchor "${anchor.id}" has no reference.`);
-}
-
 /**
  * The tiles a connector runs through: A* with diagonal moves inside the anchors' bounding box
  * grown by one tile, one segment per consecutive anchor pair. A route steps around text and
@@ -56,7 +38,7 @@ export function connectorPath(connector: Connector, view: View): ConnectorPath {
   if (connector.anchors.length < 2) {
     throw new Error(`Connector "${connector.id}" needs at least two anchors.`);
   }
-  const positions = connector.anchors.map((anchor) => anchorTile(anchor, view, new Set()));
+  const positions = connector.anchors.map((anchor) => anchorTile(anchor, view));
   const obstacles = [...view.items.map((item) => item.tile), ...(view.textBoxes ?? []).flatMap(textTiles)];
   for (const offset of DETOUR_OFFSETS) {
     const path = route(positions, obstacles, offset);

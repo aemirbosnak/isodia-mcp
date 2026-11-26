@@ -202,10 +202,13 @@ id. `bun scripts/icon-sheet.ts --out sheet.png` renders the whole set.
 ## The canvas
 
 Tools are words in one bar: **Select** (click, drag to move, drag empty space to pan),
-**Connect** (click one item, then another), **Region** (drag across tiles), **Text** (click a
+**Connect** (click an item or region, then another), **Region** (drag across tiles), **Text** (click a
 tile), then **Add item**, **Undo**, **Redo** and **Tidy** (lay the view out again). The
 selection's properties appear beside it and are shown on the canvas as you type. Dragging a
-region moves what stands in it; a selected region resizes by its corner handles. The wheel pans,
+region moves what stands in it; a selected region resizes by its corner handles. Connections to
+regions attach to their borders and follow moves and resizes. Click an empty part of a region
+or its title to connect it; use `{ "region": "region-id" }` as an MCP/API `connect` endpoint.
+The wheel pans,
 Ctrl or Cmd with the wheel zooms. Keys: `V` `C` `R` `T` `I`, `Del`, `Esc`, `Ctrl+Z`,
 `Ctrl+Shift+Z`. A share page is the same canvas, read-only: clicking an item shows its name and
 notes.

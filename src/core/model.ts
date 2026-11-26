@@ -1,7 +1,7 @@
 import { resolveIcon } from './icons';
 import { slug, uniqueId } from './ids';
 import { layoutGraph } from './layout';
-import type { DiagramSpec, Operation } from './operations';
+import type { ConnectionEndpoint, DiagramSpec, Operation } from './operations';
 import { textBoxSpan, textToHtml } from './text';
 import { CONNECTOR_COLOR, GROUP_COLORS, PALETTE, REGION_COLOR } from './theme';
 import type { AnchorRef, Connector, ConnectorStyle, Coords, Model, Rectangle, View } from './types';
@@ -210,8 +210,8 @@ function addConnector(
   draft: Model,
   view: View,
   input: {
-    from: string;
-    to: string;
+    from: ConnectionEndpoint;
+    to: ConnectionEndpoint;
     label?: string;
     color?: string;
     style?: ConnectorStyle;
@@ -220,14 +220,16 @@ function addConnector(
   }
 ): string {
   const connectors = (view.connectors ??= []);
+  const key = (end: ConnectionEndpoint): string => typeof end === 'string' ? end : `region-${end.region}`;
+  const ref = (end: ConnectionEndpoint): AnchorRef => typeof end === 'string' ? { item: end } : { region: end.region };
   const id = uniqueId(
-    `${input.from}-to-${input.to}`,
+    `${key(input.from)}-to-${key(input.to)}`,
     connectors.map((connector) => connector.id)
   );
   const refs: AnchorRef[] = [
-    { item: input.from },
+    ref(input.from),
     ...(input.via ?? []).map((tile) => ({ tile })),
-    { item: input.to }
+    ref(input.to)
   ];
   const connector: Connector = {
     id,
@@ -395,7 +397,8 @@ function relayout(view: View): void {
     )
   );
   for (const connector of view.connectors ?? []) {
-    if (connector.anchors[0]?.ref.item === undefined || connector.anchors.at(-1)?.ref.item === undefined) continue;
+    const attached = (ref: AnchorRef | undefined): boolean => ref?.item !== undefined || ref?.region !== undefined;
+    if (!attached(connector.anchors[0]?.ref) || !attached(connector.anchors.at(-1)?.ref)) continue;
     connector.anchors = connector.anchors.filter(
       (anchor) => anchor.ref.tile === undefined || referenced.has(anchor.id)
     );
@@ -460,11 +463,20 @@ function applyOperation(draft: Model, view: View, op: Operation): string {
       return `Removed item "${id}" from ${op.everywhere ? 'every view' : `view "${view.name}"`}.`;
     }
     case 'connect': {
-      const from = placedItemId(draft, view, op.from);
-      const to = placedItemId(draft, view, op.to);
-      if (from === to) throw new DiagramError(`Cannot connect "${from}" to itself.`);
+      const endpoint = (input: ConnectionEndpoint): ConnectionEndpoint => {
+        if (typeof input === 'string') return placedItemId(draft, view, input);
+        if (!view.rectangles?.some((region) => region.id === input.region)) {
+          throw unknown('region', input.region, view.rectangles);
+        }
+        return input;
+      };
+      const from = endpoint(op.from);
+      const to = endpoint(op.to);
+      if (JSON.stringify(from) === JSON.stringify(to)) {
+        throw new DiagramError(`Cannot connect "${typeof from === 'string' ? from : from.region}" to itself.`);
+      }
       const id = addConnector(draft, view, { ...op, from, to });
-      return `Connected "${from}" to "${to}" as connector "${id}".`;
+      return `Added connector "${id}".`;
     }
     case 'update_connector': {
       const connector = (view.connectors ?? []).find((candidate) => candidate.id === op.connector);
@@ -528,6 +540,7 @@ function applyOperation(draft: Model, view: View, op: Operation): string {
       }
       view.rectangles = view.rectangles!.filter((rectangle) => rectangle.id !== op.region);
       view.textBoxes = (view.textBoxes ?? []).filter((text) => text.id !== `${op.region}-label`);
+      dropConnectors(view, (connector) => connector.anchors.some((anchor) => anchor.ref.region === op.region));
       return `Removed region "${op.region}".`;
     }
     case 'add_text': {
